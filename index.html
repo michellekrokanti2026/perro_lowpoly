@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perro Low Poly en A-Frame</title>
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script>
+    // Genera una textura de césped en memoria para darle detalle visual al piso
+    AFRAME.registerComponent('cesped-textura', {
+      init: function () {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        // Base verde césped
+        ctx.fillStyle = '#3E8E2E';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Briznas / motas de pasto en tonos claros y oscuros
+        for (let i = 0; i < 6500; i++) {
+          const x = Math.random() * canvas.width;
+          const y = Math.random() * canvas.height;
+          const h = 4 + Math.random() * 8;
+          ctx.strokeStyle = Math.random() > 0.45 ? '#56B33D' : '#2A6B1E';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + (Math.random() - 0.5) * 3, y - h);
+          ctx.stroke();
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(32, 32);
+
+        this.el.addEventListener('object3dset', () => {
+          const mesh = this.el.getObject3D('mesh');
+          if (mesh && mesh.material) {
+            mesh.material.map = texture;
+            mesh.material.needsUpdate = true;
+          }
+        });
+      }
+    });
+
+    // Detecta la posición real del perro cargado y reparte esferas alrededor, atrás y por el mapa del floor
+    AFRAME.registerComponent('esferas-alrededor-perro', {
+      init: function () {
+        const colores = [
+          '#FF3B30', '#FFD166', '#34C759', '#1982C4',
+          '#FF9500', '#AF52DE', '#FFFFFF', '#FF2D55',
+          '#64D2FF', '#FFD60A', '#2B9348', '#00C7BE'
+        ];
+
+        this.el.addEventListener('model-loaded', () => {
+          this.el.object3D.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(this.el.object3D);
+          const centro = new THREE.Vector3();
+          box.getCenter(centro);
+
+          const pisoY = -0.5;
+          const escena = this.el.sceneEl;
+
+          // 1) Esferas repartidas a ambos lados y alrededor del perro
+          for (let i = 0; i < 56; i++) {
+            const esfera = document.createElement('a-sphere');
+            const radio = 0.22 + (i % 4) * 0.025;
+
+            const lado = (i % 2 === 0 ? 1 : -1);
+            const anillo = Math.floor(i / 8) + 1;
+            const offsetX = lado * (1.2 + anillo * 1.2 + ((i * 7) % 8) * 0.14);
+            const offsetZ = (((i * 13) % 19) - 9) * 0.7;
+
+            if (Math.abs(offsetX) < 1.05 && Math.abs(offsetZ) < 1.05) continue;
+
+            esfera.setAttribute('position', {
+              x: centro.x + offsetX,
+              y: pisoY + radio,
+              z: centro.z + offsetZ
+            });
+            esfera.setAttribute('radius', radio);
+            esfera.setAttribute('color', colores[i % colores.length]);
+            escena.appendChild(esfera);
+          }
+
+          // 2) Camino / arco extra por detrás del perro (-Z)
+          for (let j = 0; j < 36; j++) {
+            const esfera = document.createElement('a-sphere');
+            const radio = 0.23 + (j % 3) * 0.025;
+
+            const pasoCurva = (j / 35) * 2 - 1;
+            const offsetX = pasoCurva * 9.0 + (((j * 5) % 5) - 2) * 0.35;
+            const offsetZ = -1.6 - (1 - Math.abs(pasoCurva)) * 4.0 - ((j % 4) * 0.85);
+
+            esfera.setAttribute('position', {
+              x: centro.x + offsetX,
+              y: pisoY + radio,
+              z: centro.z + offsetZ
+            });
+            esfera.setAttribute('radius', radio);
+            esfera.setAttribute('color', colores[(j + 2) % colores.length]);
+            escena.appendChild(esfera);
+          }
+
+          // 3) Bolitas extra esparcidas por el mapa del floor y tramos más despejados del césped
+          for (let k = 0; k < 64; k++) {
+            const esfera = document.createElement('a-sphere');
+            const radio = 0.21 + (k % 4) * 0.025;
+
+            // Cubre distintas franjas a lo largo del floor (izquierda, centro, derecha, frente y fondo)
+            const fila = k % 8; // 0 a 7
+            const col = Math.floor(k / 8); // 0 a 7
+            const offsetX = -14 + col * 4.2 + (((k * 3) % 3) - 1) * 0.7;
+            const offsetZ = -10 + fila * 3.1 + (((k * 7) % 3) - 1) * 0.6;
+
+            // Evita encimarse justo en las patas del perro
+            if (Math.abs(offsetX) < 1.15 && Math.abs(offsetZ) < 1.15) continue;
+
+            esfera.setAttribute('position', {
+              x: centro.x + offsetX,
+              y: pisoY + radio,
+              z: centro.z + offsetZ
+            });
+            esfera.setAttribute('radius', radio);
+            esfera.setAttribute('color', colores[(k + 5) % colores.length]);
+            escena.appendChild(esfera);
+          }
+
+          // 4) Algunas cerquita al frente y costados inmediatos del perro
+          const cerca = [
+            [-1.3, 1.2], [1.3, 1.2], [-1.6, -0.3], [1.6, -0.3],
+            [-1.2, -1.5], [1.2, -1.5], [0.0, 1.8], [-2.2, 2.2], [2.2, 2.2]
+          ];
+          cerca.forEach(([dx, dz], idx) => {
+            const esfera = document.createElement('a-sphere');
+            const radio = 0.22;
+            esfera.setAttribute('position', {
+              x: centro.x + dx,
+              y: pisoY + radio,
+              z: centro.z + dz
+            });
+            esfera.setAttribute('radius', radio);
+            esfera.setAttribute('color', colores[(idx + 3) % colores.length]);
+            escena.appendChild(esfera);
+          });
+        });
+      }
+    });
+  </script>
+</head>
+<body>
+  <a-scene background="color: #1D4ED8">
+    <!-- Iluminación -->
+    <a-light type="ambient" intensity="0.9"></a-light>
+    <a-light type="directional" position="3 6 4" intensity="1.1"></a-light>
+
+    <!-- Cielo azul real -->
+    <a-sky color="#1D4ED8"></a-sky>
+
+    <!-- Piso tipo césped amplio -->
+    <a-plane
+      id="piso-cesped"
+      position="22 -0.5 -5"
+      rotation="-90 0 0"
+      width="100"
+      height="50"
+      color="#46A035"
+      cesped-textura
+    ></a-plane>
+
+    <!-- Tramo extra de piso hacia adelante (+Z) -->
+    <a-plane
+      id="piso-cesped-frente"
+      position="22 -0.5 25"
+      rotation="-90 0 0"
+      width="100"
+      height="20"
+      color="#46A035"
+      cesped-textura
+    ></a-plane>
+
+    <!-- Perro Low Poly con detector automático de su posición real -->
+    <a-entity
+      id="perro-lowpoly"
+      gltf-model="url(perro_lowpoly_epico.glb)"
+      position="0 -0.5 -3"
+      scale="1 1 1"
+      rotation="0 0 0"
+      esferas-alrededor-perro
+    ></a-entity>
+  </a-scene>
+</body>
+</html>
